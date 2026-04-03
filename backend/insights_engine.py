@@ -7,9 +7,9 @@ key concepts, related queries, and confidence scores.
 import logging
 from typing import List, Dict, Optional
 
-from groq import Groq
+from groq_client import groq_client
 
-from config import GROQ_API_KEY, GROQ_MODEL, MAX_TOKENS, TEMPERATURE
+from config import MAX_TOKENS, TEMPERATURE
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -22,7 +22,7 @@ class InsightsEngine:
     """
 
     def __init__(self):
-        self.client = Groq(api_key=GROQ_API_KEY)
+        pass
 
     def generate_insights(
         self,
@@ -53,8 +53,7 @@ class InsightsEngine:
         prompt = self._build_insights_prompt(query, context, query_type)
 
         try:
-            response = self.client.chat.completions.create(
-                model=GROQ_MODEL,
+            response = groq_client.chat_completion(
                 messages=[
                     {
                         "role": "system",
@@ -68,12 +67,11 @@ class InsightsEngine:
                     {"role": "user", "content": prompt}
                 ],
                 temperature=TEMPERATURE,
-                max_tokens=MAX_TOKENS,
-                response_format={"type": "json_object"}
+                max_tokens=MAX_TOKENS
             )
 
             import json
-            insights = json.loads(response.choices[0].message.content)
+            insights = json.loads(response["choices"][0]["message"]["content"])
 
             # Ensure all required fields exist
             return {

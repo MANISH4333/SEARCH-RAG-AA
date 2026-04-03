@@ -8,9 +8,9 @@ import logging
 from typing import List, Dict, Optional
 from datetime import datetime
 
-from groq import Groq
+from groq_client import groq_client
 
-from config import GROQ_API_KEY, GROQ_MODEL, MAX_TOKENS, TEMPERATURE, RAG_SYSTEM_PROMPT
+from config import RAG_SYSTEM_PROMPT, TEMPERATURE, MAX_TOKENS
 from search_engine import search_engine
 from query_classifier import query_classifier
 
@@ -25,7 +25,6 @@ class RAGChatAssistant:
     """
 
     def __init__(self):
-        self.client = Groq(api_key=GROQ_API_KEY)
         self.conversation_history: Dict[str, List[Dict]] = {}  # session_id -> messages
         self.max_history = 10  # Keep last N messages per session
 
@@ -145,22 +144,25 @@ class RAGChatAssistant:
             f"Relevant Documentation Context:\n{context}\n\n"
             f"Instructions:\n"
             f"1. Answer the question based on the documentation context above.\n"
-            f"2. Cite sources using [Source: document title] format.\n"
-            f"3. At the end, suggest 3 follow-up questions under '## Follow-up Questions'.\n"
-            f"4. Format your response with markdown for readability.\n"
+            f"2. Keep your response VERY CONCISE - aim for 3-5 lines maximum.\n"
+            f"3. Use bullet points for key details (2-3 points max).\n"
+            f"4. DO NOT include any source citations, references, or numbered lists.\n"
+            f"5. DO NOT mention specific document titles or URLs in your response.\n"
+            f"6. DO NOT add explanations about sources or references.\n"
+            f"7. At the end, suggest 3 follow-up questions under '## Follow-up Questions'.\n"
+            f"8. Format your response with markdown for readability.\n"
         )
 
         messages.append({"role": "user", "content": user_message})
 
         try:
-            response = self.client.chat.completions.create(
-                model=GROQ_MODEL,
+            response = groq_client.chat_completion(
                 messages=messages,
                 temperature=TEMPERATURE,
                 max_tokens=MAX_TOKENS
             )
 
-            full_response = response.choices[0].message.content
+            full_response = response["choices"][0]["message"]["content"]
 
             # Extract follow-up questions
             follow_ups = self._extract_follow_ups(full_response)
@@ -214,13 +216,48 @@ class RAGChatAssistant:
         return follow_ups
 
     def _clean_response(self, response: str) -> str:
-        """Remove follow-up section from the main response."""
-        markers = ["## Follow-up Questions", "## Follow-up", "**Follow-up"]
+        """Remove follow-up section and sources list from the main response."""
+        import re
 
+        # Remove follow-up questions section
+        markers = ["## Follow-up Questions", "## Follow-up", "**Follow-up"]
         for marker in markers:
             pos = response.lower().find(marker.lower())
             if pos != -1:
-                return response[:pos].strip()
+                response = response[:pos]
+
+        # Remove "**Sources:**" section if present (including numbered list)
+        sources_markers = ["**Sources:**", "## Sources", "Sources:"]
+        for marker in sources_markers:
+            pos = response.lower().find(marker.lower())
+            if pos != -1:
+                response = response[:pos]
+
+        # Remove any lines that contain "Sources" or look like source citations
+        lines = response.split('\n')
+        cleaned_lines = []
+        for line in lines:
+            line_lower = line.lower().strip()
+            
+            # Skip lines containing "sources"
+            if "sources" in line_lower:
+                continue
+            
+            # Skip lines that look like: 1. [Title](url) or 1. [Title]
+            if re.match(r'^\d+\.\s*\[.+\]\(?.*\)?', line.strip()):
+                continue
+            
+            # Skip lines that are just URLs
+            if re.match(r'^https?://', line.strip()):
+                continue
+            
+            # Skip lines that look like numbered lists (1., 2., etc.)
+            if re.match(r'^\d+\.\s+', line.strip()):
+                continue
+            
+            cleaned_lines.append(line)
+
+        response = '\n'.join(cleaned_lines)
 
         return response.strip()
 
